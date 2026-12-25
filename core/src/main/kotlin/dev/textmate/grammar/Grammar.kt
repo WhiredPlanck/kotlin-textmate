@@ -8,6 +8,8 @@ import dev.textmate.grammar.rule.Rule
 import dev.textmate.grammar.rule.RuleFactory
 import dev.textmate.grammar.rule.RuleId
 import dev.textmate.grammar.tokenize.AttributedScopeStack
+import dev.textmate.grammar.tokenize.BasicScopeAttributes
+import dev.textmate.grammar.tokenize.BasicScopeAttributesProvider
 import dev.textmate.grammar.tokenize.INITIAL
 import dev.textmate.grammar.tokenize.LineTokens
 import dev.textmate.grammar.tokenize.StateStack
@@ -31,8 +33,15 @@ public class Grammar(
     private val rawGrammar: RawGrammar,
     private val onigLib: IOnigLib,
     private val grammarLookup: ((String) -> RawGrammar?)? = null,
-    private val injectionLookup: (() -> List<RawGrammar>)? = null
+    private val injectionLookup: (() -> List<RawGrammar>)? = null,
+    metadataConfig: TokenMetadataConfig = TokenMetadataConfig()
 ) : IRuleFactoryHelper, IRuleRegistryOnigLib {
+
+    private val basicScopeAttributesProvider = BasicScopeAttributesProvider(
+        metadataConfig.initialLanguageId,
+        metadataConfig.embeddedLanguages
+    )
+    private val tokenTypeMatchers: List<TokenTypeMatcher> = compileTokenTypeMatchers(metadataConfig.tokenTypes)
 
     private val _includedGrammars = mutableMapOf<String, RawGrammar>()
     private val _includedRepositories = mutableMapOf<String, MutableMap<String, RawRule>>()
@@ -172,6 +181,21 @@ public class Grammar(
         return newRootId to newRepo
     }
 
+    internal fun getBasicScopeAttributes(scopeName: String?): BasicScopeAttributes =
+        basicScopeAttributesProvider.getBasicScopeAttributes(scopeName)
+
+    private fun compileTokenTypeMatchers(
+        tokenTypes: Map<String, StandardTokenType>
+    ): List<TokenTypeMatcher> {
+        val result = mutableListOf<TokenTypeMatcher>()
+        for ((selector, tokenType) in tokenTypes) {
+            for (matcher in InjectionSelectorParser.createMatchers(selector)) {
+                result.add(TokenTypeMatcher(matcher.matcher, tokenType))
+            }
+        }
+        return result
+    }
+
     public fun tokenizeLine(lineText: String, prevState: StateStack? = null): TokenizeLineResult {
         val (rootId, _) = ensureCompiled()
 
@@ -184,7 +208,16 @@ public class Grammar(
             val rootRule = getRule(rootId)
             val rootScopeName = rootRule?.getName(null, null) ?: rootScopeName
 
-            val scopeList = AttributedScopeStack.createRoot(rootScopeName, 0)
+            val defaultAttributes = basicScopeAttributesProvider.getDefaultAttributes()
+            val initialMetadata = EncodedTokenAttributes.EMPTY.with(
+                languageId = defaultAttributes.languageId,
+                tokenType = defaultAttributes.tokenType
+            )
+            val scopeList = AttributedScopeStack.createRootAndLookUpScopeName(
+                rootScopeName,
+                initialMetadata,
+                this
+            )
             state = StateStackImpl(
                 parent = null,
                 ruleId = rootId,
@@ -206,7 +239,7 @@ public class Grammar(
         val onigLineText = createOnigString(lineWithNewline)
         val lineLength = onigLineText.content.length
 
-        val lineTokens = LineTokens()
+        val lineTokens = LineTokens(tokenTypeMatchers)
         val resultStack = tokenizeString(
             grammar = this,
             lineText = onigLineText,

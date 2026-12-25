@@ -1,6 +1,7 @@
 package dev.textmate.registry
 
 import dev.textmate.grammar.Grammar
+import dev.textmate.grammar.TokenMetadataConfig
 import dev.textmate.grammar.raw.RawGrammar
 import dev.textmate.regex.IOnigLib
 import dev.textmate.regex.JoniOnigLib
@@ -14,28 +15,37 @@ public class Registry(
     private val onigLib: IOnigLib = JoniOnigLib()
 ) {
     private val rawGrammars = mutableMapOf<String, RawGrammar>()
-    private val grammars = mutableMapOf<String, Grammar>()
+    private val grammars = mutableMapOf<GrammarCacheKey, Grammar>()
 
     public fun addGrammar(rawGrammar: RawGrammar) {
         rawGrammars[rawGrammar.scopeName] = rawGrammar
-        grammars.remove(rawGrammar.scopeName)
+        grammars.keys.removeAll { it.scopeName == rawGrammar.scopeName }
     }
 
-    public fun loadGrammar(scopeName: String): Grammar? {
-        grammars[scopeName]?.let { return it }
+    public fun loadGrammar(
+        scopeName: String,
+        metadataConfig: TokenMetadataConfig = TokenMetadataConfig()
+    ): Grammar? {
+        val cacheKey = GrammarCacheKey(scopeName, metadataConfig)
+        grammars[cacheKey]?.let { return it }
 
-        val raw = resolveRawGrammar(scopeName) ?: return null
-        val grammar = Grammar(
-            rootScopeName = raw.scopeName,
-            rawGrammar = raw,
-            onigLib = onigLib,
-            grammarLookup = { lookupScope -> resolveRawGrammar(lookupScope) },
-            injectionLookup = { rawGrammars.values.filter { it.injectionSelector != null } }
-        )
-        grammars[scopeName] = grammar
-
-        return grammar
+        val raw = resolveRawGrammar(scopeName)
+        return raw?.let {
+            Grammar(
+                rootScopeName = it.scopeName,
+                rawGrammar = it,
+                onigLib = onigLib,
+                grammarLookup = { lookupScope -> resolveRawGrammar(lookupScope) },
+                injectionLookup = { rawGrammars.values.filter { injector -> injector.injectionSelector != null } },
+                metadataConfig = metadataConfig
+            ).also { grammar -> grammars[cacheKey] = grammar }
+        }
     }
+
+    private data class GrammarCacheKey(
+        val scopeName: String,
+        val metadataConfig: TokenMetadataConfig
+    )
 
     private fun resolveRawGrammar(scopeName: String): RawGrammar? {
         rawGrammars[scopeName]?.let { return it }
