@@ -3,8 +3,13 @@ package dev.textmate.registry
 import dev.textmate.grammar.Grammar
 import dev.textmate.grammar.TokenMetadataConfig
 import dev.textmate.grammar.raw.RawGrammar
+import dev.textmate.grammar.tokenize.ScopeStack
 import dev.textmate.regex.IOnigLib
 import dev.textmate.regex.JoniOnigLib
+import dev.textmate.theme.NO_THEME_DEFAULTS
+import dev.textmate.theme.StyleAttributes
+import dev.textmate.theme.Theme
+import dev.textmate.theme.ThemeProvider
 
 /**
  * Registry for loading and caching TextMate grammars with cross-grammar include resolution.
@@ -12,10 +17,24 @@ import dev.textmate.regex.JoniOnigLib
  */
 public class Registry(
     private val grammarSource: GrammarSource,
-    private val onigLib: IOnigLib = JoniOnigLib()
-) {
+    private val onigLib: IOnigLib = JoniOnigLib(),
+    theme: Theme? = null
+) : ThemeProvider {
     private val rawGrammars = mutableMapOf<String, RawGrammar>()
     private val grammars = mutableMapOf<GrammarCacheKey, Grammar>()
+    private var currentTheme: Theme? = theme
+
+    public fun setTheme(theme: Theme) {
+        currentTheme = theme
+    }
+
+    public fun getColorMap(): List<String> = currentTheme?.getColorMap() ?: emptyList()
+
+    override fun themeMatch(scopePath: ScopeStack): StyleAttributes? =
+        currentTheme?.themeMatch(scopePath)
+
+    override fun getDefaults(): StyleAttributes =
+        currentTheme?.getDefaults() ?: NO_THEME_DEFAULTS
 
     public fun addGrammar(rawGrammar: RawGrammar) {
         rawGrammars[rawGrammar.scopeName] = rawGrammar
@@ -37,7 +56,8 @@ public class Registry(
                 onigLib = onigLib,
                 grammarLookup = { lookupScope -> resolveRawGrammar(lookupScope) },
                 injectionLookup = { rawGrammars.values.filter { injector -> injector.injectionSelector != null } },
-                metadataConfig = metadataConfig
+                metadataConfig = metadataConfig,
+                themeProvider = this
             ).also { grammar -> grammars[cacheKey] = grammar }
         }
     }

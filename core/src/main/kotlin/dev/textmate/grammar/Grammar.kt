@@ -18,6 +18,8 @@ import dev.textmate.grammar.tokenize.tokenizeString
 import dev.textmate.regex.IOnigLib
 import dev.textmate.regex.OnigScanner
 import dev.textmate.regex.OnigString
+import dev.textmate.theme.NoThemeProvider
+import dev.textmate.theme.ThemeProvider
 import java.util.*
 
 /**
@@ -34,8 +36,11 @@ public class Grammar(
     private val onigLib: IOnigLib,
     private val grammarLookup: ((String) -> RawGrammar?)? = null,
     private val injectionLookup: (() -> List<RawGrammar>)? = null,
-    metadataConfig: TokenMetadataConfig = TokenMetadataConfig()
+    metadataConfig: TokenMetadataConfig = TokenMetadataConfig(),
+    themeProvider: ThemeProvider? = null
 ) : IRuleFactoryHelper, IRuleRegistryOnigLib {
+
+    internal val themeProvider: ThemeProvider = themeProvider ?: NoThemeProvider
 
     private val basicScopeAttributesProvider = BasicScopeAttributesProvider(
         metadataConfig.initialLanguageId,
@@ -229,9 +234,13 @@ public class Grammar(
             val rootScopeName = rootRule?.getName(null, null) ?: rootScopeName
 
             val defaultAttributes = basicScopeAttributesProvider.getDefaultAttributes()
+            val defaultStyle = themeProvider.getDefaults()
             val initialMetadata = EncodedTokenAttributes.EMPTY.with(
                 languageId = defaultAttributes.languageId,
-                tokenType = defaultAttributes.tokenType
+                tokenType = defaultAttributes.tokenType,
+                fontStyle = defaultStyle.fontStyle,
+                foreground = defaultStyle.foregroundId,
+                background = defaultStyle.backgroundId
             )
             val scopeList = AttributedScopeStack.createRootAndLookUpScopeName(
                 rootScopeName,
