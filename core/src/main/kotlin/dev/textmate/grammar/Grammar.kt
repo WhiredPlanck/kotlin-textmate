@@ -197,6 +197,26 @@ public class Grammar(
     }
 
     public fun tokenizeLine(lineText: String, prevState: StateStack? = null): TokenizeLineResult {
+        val run = tokenize(lineText, prevState, emitBinaryTokens = false)
+        return TokenizeLineResult(
+            tokens = run.lineTokens.getResult(run.ruleStack, run.lineLength),
+            ruleStack = run.ruleStack
+        )
+    }
+
+    public fun tokenizeLine2(lineText: String, prevState: StateStack? = null): TokenizeLineResult2 {
+        val run = tokenize(lineText, prevState, emitBinaryTokens = true)
+        return TokenizeLineResult2(
+            tokens = run.lineTokens.getBinaryResult(run.ruleStack, run.lineLength),
+            ruleStack = run.ruleStack
+        )
+    }
+
+    private fun tokenize(
+        lineText: String,
+        prevState: StateStack?,
+        emitBinaryTokens: Boolean
+    ): TokenizationRun {
         val (rootId, _) = ensureCompiled()
 
         val isFirstLine: Boolean
@@ -239,7 +259,7 @@ public class Grammar(
         val onigLineText = createOnigString(lineWithNewline)
         val lineLength = onigLineText.content.length
 
-        val lineTokens = LineTokens(tokenTypeMatchers)
+        val lineTokens = LineTokens(emitBinaryTokens, lineText, tokenTypeMatchers)
         val resultStack = tokenizeString(
             grammar = this,
             lineText = onigLineText,
@@ -250,8 +270,12 @@ public class Grammar(
             checkWhile = true
         )
 
-        val tokens = lineTokens.getResult(resultStack, lineLength)
-
-        return TokenizeLineResult(tokens = tokens, ruleStack = resultStack)
+        return TokenizationRun(lineTokens, resultStack, lineLength)
     }
+
+    private data class TokenizationRun(
+        val lineTokens: LineTokens,
+        val ruleStack: StateStackImpl,
+        val lineLength: Int
+    )
 }
